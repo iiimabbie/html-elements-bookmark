@@ -483,7 +483,12 @@
       if (el) openAncestorDetails(el);
     }
 
-    if (!el) return;
+    if (!el) {
+      if (typeof data.index === "number") {
+        iframe?.contentWindow?.postMessage({ type: "bookmarkNotFound", index: data.index }, "*");
+      }
+      return;
+    }
     el.scrollIntoView({ behavior: "smooth", block: "center" });
     el.classList.remove("flash-highlight");
     void el.offsetWidth;
@@ -599,6 +604,22 @@
     }
     return null;
   }
+
+  chrome.runtime.onMessage.addListener((msg, _sender, sendResponse) => {
+    if (!msg || msg.type !== "toggleSelectMode") return;
+    if (!iframe || iframe.style.display === "none") {
+      sendResponse({ ok: false });
+      return;
+    }
+    if (selecting) {
+      stopSelecting(true);
+    } else {
+      selecting = true;
+      currentEl = null;
+      iframe.contentWindow?.postMessage({ type: "enterSelectMode" }, "*");
+    }
+    sendResponse({ ok: true, selecting });
+  });
 
   chrome.storage.onChanged.addListener((changes, areaName) => {
     if (areaName !== "local") return;

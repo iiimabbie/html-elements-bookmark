@@ -1,17 +1,27 @@
 {
   "manifest_version": 3,
   "name": "HTML Element Bookmarker",
-  "version": "2.2",
+  "version": "2.3",
   "description": "在頁面右側添加可對任意元素加書籤的浮動面板，適合 Swagger 或長頁面使用。點一下新增書籤後，點擊書籤可以自動捲動到該位置。",
   "permissions": [
     "storage",
     "activeTab"
   ],
   "action": {
-    "default_title": "開關目前網站的書籤面板"
+    "default_title": "HTML Element Bookmarker",
+    "default_popup": "popup.html"
   },
   "background": {
     "service_worker": "background.js"
+  },
+  "commands": {
+    "toggle-select-mode": {
+      "suggested_key": {
+        "default": "Alt+B",
+        "mac": "Alt+B"
+      },
+      "description": "進入或取消元素書籤選取模式"
+    }
   },
   "content_scripts": [
     {

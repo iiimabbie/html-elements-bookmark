@@ -6,6 +6,9 @@ const deleteModeBtn = document.getElementById("delete-mode-btn");
 const deleteControls = document.getElementById("delete-controls");
 const selectAllCheckbox = document.getElementById("select-all-checkbox");
 const deleteSelectedBtn = document.getElementById("delete-selected-btn");
+const searchBar = document.getElementById("search-bar");
+const searchInput = document.getElementById("search-input");
+const searchClearBtn = document.getElementById("search-clear-btn");
 const settingsBtn = document.getElementById("settings-btn");
 const settingsPanel = document.getElementById("settings-panel");
 const closeSettingsBtn = document.getElementById("close-settings-btn");
@@ -13,8 +16,14 @@ const saveSettingsBtn = document.getElementById("save-settings-btn");
 const primaryColorInput = document.getElementById("primary-color");
 const iconColorInput = document.getElementById("icon-color");
 const panelBgColorInput = document.getElementById("panel-bg-color");
+const exportPageBtn = document.getElementById("export-page-btn");
+const importJsonBtn = document.getElementById("import-json-btn");
+const importFileInput = document.getElementById("import-file-input");
+const settingsStatusEl = document.getElementById("settings-status");
 
 const SETTINGS_KEY = "settings";
+const BOOKMARKS_PREFIX = "bookmarks_";
+const SEARCH_SHOW_THRESHOLD = 5;
 const addBtnIconHTML = addBtn.innerHTML;
 
 // --- State ---
@@ -24,6 +33,10 @@ let bookmarks = [];
 let selecting = false;
 let deleteMode = false;
 let draggedItem = null;
+let searchQuery = "";
+let rebindingIndex = null;
+let notFoundIndex = null;
+let statusTimer = null;
 
 const defaultSettings = {
   primaryColor: "#0078d7",
@@ -32,7 +45,17 @@ const defaultSettings = {
 };
 
 function bookmarksStorageKey() {
-  return "bookmarks_" + pageKey;
+  return BOOKMARKS_PREFIX + pageKey;
+}
+
+function showSettingsStatus(text) {
+  settingsStatusEl.textContent = text;
+  settingsStatusEl.classList.remove("hidden");
+  if (statusTimer) clearTimeout(statusTimer);
+  statusTimer = setTimeout(() => {
+    settingsStatusEl.classList.add("hidden");
+    statusTimer = null;
+  }, 2500);
 }
 
 // --- Storage ---
@@ -40,6 +63,7 @@ async function loadBookmarks() {
   const storageKey = bookmarksStorageKey();
   const data = await chrome.storage.local.get(storageKey);
   bookmarks = Array.isArray(data[storageKey]) ? data[storageKey] : [];
+  notFoundIndex = null;
   render();
 }
 
@@ -80,6 +104,7 @@ function syncSelectAllCheckbox() {
 function enterDeleteMode() {
   if (selecting) exitSelectMode(true);
   deleteMode = true;
+  notFoundIndex = null;
   addBtn.classList.add("hidden");
   settingsBtn.classList.add("hidden");
   deleteControls.classList.remove("hidden");
@@ -97,16 +122,19 @@ function exitDeleteMode() {
   render();
 }
 
-function enterSelectMode() {
+function enterSelectMode(notifyParent = true) {
   if (deleteMode) exitDeleteMode();
   selecting = true;
-  addBtn.textContent = "取消";
+  addBtn.textContent = rebindingIndex !== null ? "取消重選" : "取消";
   addBtn.classList.add("cancel-select-btn");
-  parent.postMessage({ type: "enterSelectMode" }, "*");
+  if (notifyParent) {
+    parent.postMessage({ type: "enterSelectMode" }, "*");
+  }
 }
 
 function exitSelectMode(notifyParent = true) {
   selecting = false;
+  rebindingIndex = null;
   addBtn.innerHTML = addBtnIconHTML;
   addBtn.classList.remove("cancel-select-btn");
   if (notifyParent) {
@@ -130,7 +158,7 @@ function exitEditMode(li, bookmark) {
   }
   if (editBtn) editBtn.classList.remove("hidden");
   if (deleteBtn) deleteBtn.classList.remove("hidden");
-  li.draggable = !deleteMode;
+  li.draggable = !deleteMode && !searchQuery.trim();
 }
 
 function enterEditMode(li, bookmark) {
@@ -204,11 +232,20 @@ function enterEditMode(li, bookmark) {
 
 // --- Render ---
 function render() {
+  const q = searchQuery.trim().toLowerCase();
+  const showSearch = bookmarks.length >= SEARCH_SHOW_THRESHOLD || q.length > 0;
+  searchBar.classList.toggle("hidden", !showSearch);
+  searchClearBtn.classList.toggle("hidden", searchQuery.length === 0);
+
   ul.innerHTML = "";
+  const canDrag = !deleteMode && !q;
+
   bookmarks.forEach((b, i) => {
+    if (q && !b.name.toLowerCase().includes(q)) return;
+
     const li = document.createElement("li");
     li.dataset.index = i;
-    li.draggable = !deleteMode;
+    li.draggable = canDrag;
 
     if (deleteMode) {
       const checkbox = document.createElement("input");
@@ -217,7 +254,7 @@ function render() {
       checkbox.dataset.index = i;
       checkbox.onchange = syncSelectAllCheckbox;
       li.appendChild(checkbox);
-    } else {
+    } else if (canDrag) {
       const handle = document.createElement("div");
       handle.className = "drag-handle";
       handle.innerHTML = `
@@ -244,8 +281,13 @@ function render() {
           syncSelectAllCheckbox();
         }
       } else {
+        if (notFoundIndex !== null) {
+          notFoundIndex = null;
+          render();
+        }
         parent.postMessage({
           type: "scrollToElement",
+          index: i,
           selector: b.selector,
           text: b.text || b.name,
           tag: b.tag || "",
@@ -282,10 +324,35 @@ function render() {
     deleteBtn.onclick = async (e) => {
       e.stopPropagation();
       bookmarks.splice(i, 1);
+      if (notFoundIndex === i) notFoundIndex = null;
       await saveBookmarks();
       render();
     };
     li.appendChild(deleteBtn);
+
+    if (!deleteMode && notFoundIndex === i) {
+      const notice = document.createElement("div");
+      notice.className = "not-found-bar";
+
+      const msg = document.createElement("span");
+      msg.textContent = "找不到元素";
+
+      const rebindBtn = document.createElement("button");
+      rebindBtn.type = "button";
+      rebindBtn.className = "rebind-btn";
+      rebindBtn.textContent = "重新定位";
+      rebindBtn.onclick = (e) => {
+        e.stopPropagation();
+        notFoundIndex = null;
+        rebindingIndex = i;
+        render();
+        enterSelectMode(true);
+      };
+
+      notice.appendChild(msg);
+      notice.appendChild(rebindBtn);
+      li.appendChild(notice);
+    }
 
     ul.appendChild(li);
   });
@@ -296,7 +363,7 @@ function render() {
 // --- Drag & Drop ---
 ul.addEventListener("dragstart", (e) => {
   const item = e.target.closest("li");
-  if (deleteMode || !item || !item.draggable) {
+  if (deleteMode || searchQuery.trim() || !item || !item.draggable) {
     e.preventDefault();
     return;
   }
@@ -359,6 +426,7 @@ ul.addEventListener("drop", async (e) => {
 
   const [reorderedItem] = bookmarks.splice(fromIndex, 1);
   bookmarks.splice(toIndex, 0, reorderedItem);
+  notFoundIndex = null;
   await saveBookmarks();
   render();
 });
@@ -373,10 +441,24 @@ ul.addEventListener("dragend", () => {
   }
 });
 
+// --- Search ---
+searchInput.addEventListener("input", () => {
+  searchQuery = searchInput.value;
+  render();
+});
+
+searchClearBtn.onclick = () => {
+  searchQuery = "";
+  searchInput.value = "";
+  render();
+  searchInput.focus();
+};
+
 // --- UI Controls ---
 addBtn.onclick = () => {
   if (!selecting) {
-    enterSelectMode();
+    rebindingIndex = null;
+    enterSelectMode(true);
   } else {
     exitSelectMode(true);
   }
@@ -420,21 +502,44 @@ window.addEventListener("message", async (e) => {
   if (e.source !== parent || !e.data || typeof e.data !== "object") return;
 
   if (e.data.type === "addBookmark") {
-    const entry = { name: e.data.name, selector: e.data.selector };
-    if (e.data.text) entry.text = e.data.text;
-    if (e.data.tag) entry.tag = e.data.tag;
-    if (Array.isArray(e.data.expanders) && e.data.expanders.length > 0) {
-      entry.expanders = e.data.expanders;
+    if (rebindingIndex !== null && bookmarks[rebindingIndex]) {
+      const target = bookmarks[rebindingIndex];
+      target.selector = e.data.selector;
+      if (e.data.text) target.text = e.data.text;
+      else delete target.text;
+      if (e.data.tag) target.tag = e.data.tag;
+      else delete target.tag;
+      if (Array.isArray(e.data.expanders) && e.data.expanders.length > 0) {
+        target.expanders = e.data.expanders;
+      } else {
+        delete target.expanders;
+      }
+      notFoundIndex = null;
+    } else {
+      const entry = { name: e.data.name, selector: e.data.selector };
+      if (e.data.text) entry.text = e.data.text;
+      if (e.data.tag) entry.tag = e.data.tag;
+      if (Array.isArray(e.data.expanders) && e.data.expanders.length > 0) {
+        entry.expanders = e.data.expanders;
+      }
+      bookmarks.push(entry);
     }
-    bookmarks.push(entry);
     await saveBookmarks();
-    render();
     exitSelectMode(false);
+    render();
+  } else if (e.data.type === "enterSelectMode") {
+    enterSelectMode(false);
   } else if (e.data.type === "exitSelectMode") {
     exitSelectMode(false);
+  } else if (e.data.type === "bookmarkNotFound" && typeof e.data.index === "number") {
+    notFoundIndex = e.data.index;
+    render();
   } else if (e.data.type === "updatePageKey" && typeof e.data.key === "string") {
     if (e.data.key !== pageKey) {
       pageKey = e.data.key;
+      searchQuery = "";
+      searchInput.value = "";
+      notFoundIndex = null;
       if (deleteMode) exitDeleteMode();
       await loadBookmarks();
     }
@@ -447,6 +552,7 @@ window.addEventListener("keydown", (e) => {
   }
 });
 
+// --- Settings & Export/Import ---
 settingsBtn.onclick = async () => {
   const currentSettings = await loadSettings();
   populateSettingsForm(currentSettings);
@@ -469,6 +575,87 @@ saveSettingsBtn.onclick = async () => {
   applySettings(newSettings);
   settingsPanel.classList.add("hidden");
   parent.postMessage({ type: "pinPanel", pinned: false }, "*");
+};
+
+exportPageBtn.onclick = () => {
+  const payload = {
+    format: "html-elements-bookmark",
+    version: 1,
+    exportedAt: new Date().toISOString(),
+    pages: { [pageKey]: bookmarks },
+  };
+  const blob = new Blob([JSON.stringify(payload, null, 2)], { type: "application/json" });
+  const url = URL.createObjectURL(blob);
+  const a = document.createElement("a");
+  let safeName = "page";
+  try {
+    safeName = new URL(pageKey).hostname || "page";
+  } catch {}
+  a.href = url;
+  a.download = `bookmarks-${safeName}.json`;
+  a.click();
+  URL.revokeObjectURL(url);
+  showSettingsStatus(`已匯出本頁 ${bookmarks.length} 筆書籤`);
+};
+
+importJsonBtn.onclick = () => {
+  importFileInput.value = "";
+  importFileInput.click();
+};
+
+importFileInput.onchange = async () => {
+  const file = importFileInput.files?.[0];
+  if (!file) return;
+  try {
+    const parsed = JSON.parse(await file.text());
+    const pages = parsed?.pages;
+    if (!pages || typeof pages !== "object" || Array.isArray(pages)) {
+      showSettingsStatus("JSON 格式不正確");
+      return;
+    }
+
+    const pageEntries = Object.entries(pages).filter(([, list]) => Array.isArray(list));
+    if (pageEntries.length === 0) {
+      showSettingsStatus("檔案裡沒有書籤資料");
+      return;
+    }
+
+    // Single-page export imported from the in-page panel maps onto the current page,
+    // allowing sharing Swagger/doc bookmarks across staging/prod URLs.
+    const targetEntries =
+      pageEntries.length === 1 && pageEntries[0][0] !== pageKey
+        ? [[pageKey, pageEntries[0][1]]]
+        : pageEntries;
+
+    const existing = await chrome.storage.local.get(null);
+    const updates = {};
+    let importedCount = 0;
+
+    for (const [targetKey, list] of targetEntries) {
+      const valid = list.filter((b) => b && typeof b.name === "string" && typeof b.selector === "string");
+      if (valid.length === 0) continue;
+      const storageKey = BOOKMARKS_PREFIX + targetKey;
+      const current = Array.isArray(existing[storageKey]) ? existing[storageKey] : [];
+      const seen = new Set(current.map((b) => b.selector));
+      const merged = [...current];
+      for (const b of valid) {
+        if (!seen.has(b.selector)) {
+          seen.add(b.selector);
+          merged.push(b);
+          importedCount++;
+        }
+      }
+      updates[storageKey] = merged;
+    }
+
+    if (Object.keys(updates).length > 0) {
+      await chrome.storage.local.set(updates);
+      await loadBookmarks();
+    }
+    showSettingsStatus(`已匯入 ${importedCount} 筆新書籤`);
+  } catch {
+    showSettingsStatus("讀取 JSON 失敗");
+  }
 };
 
 chrome.storage.onChanged.addListener((changes, areaName) => {

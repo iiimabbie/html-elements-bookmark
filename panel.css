@@ -16,6 +16,9 @@ body {
   font-family: system-ui;
   margin: 0;
   padding: 0;
+  height: 100vh;
+  display: flex;
+  flex-direction: column;
   background: var(--panel-bg-color);
   color: var(--text-color);
   overflow: hidden;
@@ -27,6 +30,7 @@ body {
   justify-content: flex-start;
   align-items: center;
   height: 20px;
+  flex-shrink: 0;
   background: var(--primary-color);
   color: var(--icon-color);
   padding: 6px 10px;
@@ -63,11 +67,57 @@ body {
   background: rgba(255, 255, 255, 0.2);
 }
 
+#search-bar {
+  display: flex;
+  align-items: center;
+  gap: 5px;
+  padding: 5px 8px 2px;
+  flex-shrink: 0;
+}
+
+.search-icon {
+  color: #999;
+  flex-shrink: 0;
+}
+
+#search-input {
+  flex: 1 1 0;
+  min-width: 0;
+  border: 1px solid #dcdcdc;
+  border-radius: 4px;
+  padding: 3px 6px;
+  font-size: 12px;
+  background: #ffffff;
+  color: var(--text-color);
+  outline: none;
+}
+
+#search-input:focus {
+  border-color: var(--primary-color);
+}
+
+#search-clear-btn {
+  background: none;
+  border: none;
+  padding: 3px;
+  border-radius: 4px;
+  color: #999;
+  cursor: pointer;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+}
+
+#search-clear-btn:hover {
+  color: #555;
+  background: rgba(0, 0, 0, 0.06);
+}
+
 #list {
   list-style: none;
   margin: 0;
-  padding: 5px;
-  max-height: 260px;
+  padding: 5px 5px 32px;
+  flex: 1 1 0;
   overflow-x: hidden;
   overflow-y: auto;
 }
@@ -80,9 +130,39 @@ body {
   cursor: pointer;
   box-shadow: 0 0 2px rgba(0, 0, 0, 0.1);
   display: flex;
+  flex-wrap: wrap;
   justify-content: space-between;
   align-items: center;
   transition: background-color 0.2s, border-top 0.2s, border-bottom 0.2s;
+}
+
+#list li .not-found-bar {
+  flex-basis: 100%;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  margin-top: 4px;
+  padding: 3px 6px;
+  border-radius: 4px;
+  background: #fff1f0;
+  color: #cf1322;
+  font-size: 11px;
+}
+
+#list li button.rebind-btn {
+  background: var(--primary-color);
+  color: var(--icon-color);
+  border: none;
+  border-radius: 3px;
+  padding: 2px 7px;
+  font-size: 11px;
+  cursor: pointer;
+}
+
+#list li button.rebind-btn:hover {
+  color: var(--icon-color);
+  background: var(--primary-color);
+  filter: brightness(0.92);
 }
 
 /* 拖曳把手的樣式 */
@@ -342,6 +422,40 @@ body.delete-mode #list li:hover {
   height: 24px;
   padding: 0 2px;
   cursor: pointer;
+}
+
+.settings-divider {
+  height: 1px;
+  background: #e5e5e5;
+  margin: 10px 0 12px;
+}
+
+.data-actions {
+  display: flex;
+  gap: 8px;
+}
+
+.data-btn {
+  flex: 1;
+  border: 1px solid #d0d7de;
+  background: #ffffff;
+  color: var(--text-color);
+  border-radius: 4px;
+  padding: 5px 8px;
+  font-size: 12px;
+  cursor: pointer;
+}
+
+.data-btn:hover {
+  border-color: var(--primary-color);
+  color: var(--primary-color);
+}
+
+.settings-status {
+  margin-top: 8px;
+  font-size: 11px;
+  color: var(--primary-color);
+  text-align: center;
 }
 
 .settings-footer {
