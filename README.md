@@ -1,6 +1,6 @@
 [English](./README.md) | [Traditional Chinese (正體中文)](./README_zh-TW.md)
 
-![GitHub license](https://img.shields.io/badge/license-MIT-pink.svg)
+![GitHub license](https://img.shields.io/badge/license-MITNC--1.0-pink.svg)
 ![Version](https://img.shields.io/badge/version-1.0.0-ff69b4)
 
 # HTML Element Bookmarker
@@ -58,4 +58,4 @@ If you wish to modify or inspect the code, follow these steps to install it loca
 
 ### 📄 License
 
-This project is licensed under the MIT License. See the [LICENSE](LICENSE) file for details.
+This project is licensed under the MIT + NO CLAUDE License (MITNC-1.0). See the [LICENSE](LICENSE) file for details.

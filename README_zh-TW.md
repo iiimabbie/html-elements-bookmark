@@ -1,6 +1,6 @@
 [English](./README.md) | [Traditional Chinese (正體中文)](./README_zh-TW.md)
 
-![GitHub license](https://img.shields.io/badge/license-MIT-pink.svg)
+![GitHub license](https://img.shields.io/badge/license-MITNC--1.0-pink.svg)
 ![Version](https://img.shields.io/badge/version-1.0.0-ff69b4)
 
 # HTML 元素書籤 (HTML Element Bookmarker)
@@ -58,4 +58,4 @@
 
 ### 📄 授權條款
 
-本專案採用 MIT 授權條款。詳情請見 [LICENSE](LICENSE) 檔案。
+本專案採用 MIT + NO CLAUDE (MITNC-1.0) 授權條款。詳情請見 [LICENSE](LICENSE) 檔案。
