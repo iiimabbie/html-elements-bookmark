@@ -382,6 +382,30 @@
     stopSelecting(true);
   }, true);
 
+  function getExpanderSelector(toggle) {
+    const direct = getUniqueAnchorSelector(toggle);
+    if (direct) return direct;
+
+    if (toggle.hasAttribute("aria-expanded")) {
+      let cur = toggle.parentElement;
+      while (cur && cur.nodeType === 1 && cur.tagName.toLowerCase() !== "body") {
+        const anchor = getUniqueAnchorSelector(cur);
+        if (anchor) {
+          const candidate = `${anchor} [aria-expanded]`;
+          try {
+            if (document.querySelector(candidate) === toggle) {
+              return candidate;
+            }
+          } catch {}
+          break;
+        }
+        cur = cur.parentElement;
+      }
+    }
+
+    return getUniqueSelector(toggle);
+  }
+
   function collectExpanders(el) {
     const selectors = [];
     const seen = new Set();
@@ -394,7 +418,7 @@
         toggle = cur.querySelector(":scope > [aria-expanded='true'], :scope > * > [aria-expanded='true']");
       }
       if (toggle && toggle !== el && !toggle.contains(el)) {
-        const sel = getUniqueSelector(toggle);
+        const sel = getExpanderSelector(toggle);
         if (sel && !seen.has(sel)) {
           seen.add(sel);
           selectors.unshift(sel);
@@ -431,21 +455,30 @@
     return el.offsetParent === null && style.position !== "fixed";
   }
 
+  function findExactElement(selector) {
+    if (!selector) return null;
+    try {
+      return document.querySelector(selector);
+    } catch {
+      return null;
+    }
+  }
+
   async function scrollToBookmark(data) {
-    let el = findBookmarkElement(data);
+    let el = findExactElement(data.selector);
     if (el) openAncestorDetails(el);
 
     if ((!el || isElementHidden(el)) && Array.isArray(data.expanders) && data.expanders.length > 0) {
       for (const sel of data.expanders) {
-        let toggle = null;
-        try {
-          toggle = document.querySelector(sel);
-        } catch {}
+        const toggle = findExactElement(sel);
         if (toggle && isCollapsedToggle(toggle)) {
           toggle.click();
-          await new Promise((r) => setTimeout(r, 60));
+          await new Promise((r) => setTimeout(r, 80));
         }
       }
+      el = findBookmarkElement(data);
+      if (el) openAncestorDetails(el);
+    } else if (!el) {
       el = findBookmarkElement(data);
       if (el) openAncestorDetails(el);
     }
