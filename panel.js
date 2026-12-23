@@ -1,4 +1,5 @@
 'use strict';
+
 const ul = document.getElementById("list");
 const addBtn = document.getElementById("add");
 const deleteModeBtn = document.getElementById("delete-mode-btn");
@@ -13,48 +14,71 @@ const primaryColorInput = document.getElementById("primary-color");
 const iconColorInput = document.getElementById("icon-color");
 const panelBgColorInput = document.getElementById("panel-bg-color");
 
-// --- Initialization ---
+const SETTINGS_KEY = "settings";
+const addBtnIconHTML = addBtn.innerHTML;
+
+// --- State ---
 const urlParams = new URLSearchParams(window.location.search);
-const key = urlParams.get('key');
-let bookmarks = JSON.parse(localStorage.getItem("swaggerBookmarks_" + key) || "[]");
+let pageKey = urlParams.get("key") || "";
+let bookmarks = [];
 let selecting = false;
 let deleteMode = false;
 let draggedItem = null;
 
-// 預設設定
 const defaultSettings = {
-  primaryColor: '#0078d7',
-  iconColor: '#ffffff',
-  panelBgColor: '#fafafa',
+  primaryColor: "#0078d7",
+  iconColor: "#ffffff",
+  panelBgColor: "#fafafa",
 };
 
-// --- Functions ---
-function applySettings(settings) {
-  const root = document.documentElement;
-  root.style.setProperty('--primary-color', settings.primaryColor);
-  root.style.setProperty('--icon-color', settings.iconColor);
-  root.style.setProperty('--panel-bg-color', settings.panelBgColor);
-
+function bookmarksStorageKey() {
+  return "bookmarks_" + pageKey;
 }
 
-/** 從 localStorage 載入設定 */
-function loadSettings() {
-  const savedSettings = JSON.parse(localStorage.getItem("swaggerBookmarks_settings"));
-  // 合併已儲存設定與預設值
-  const settings = { ...defaultSettings, ...savedSettings };
+// --- Storage ---
+async function loadBookmarks() {
+  const storageKey = bookmarksStorageKey();
+  const data = await chrome.storage.local.get(storageKey);
+  bookmarks = Array.isArray(data[storageKey]) ? data[storageKey] : [];
+  render();
+}
+
+async function saveBookmarks() {
+  await chrome.storage.local.set({ [bookmarksStorageKey()]: bookmarks });
+}
+
+function applySettings(settings) {
+  const root = document.documentElement;
+  root.style.setProperty("--primary-color", settings.primaryColor);
+  root.style.setProperty("--icon-color", settings.iconColor);
+  root.style.setProperty("--panel-bg-color", settings.panelBgColor);
+}
+
+async function loadSettings() {
+  const data = await chrome.storage.local.get(SETTINGS_KEY);
+  const settings = { ...defaultSettings, ...(data[SETTINGS_KEY] || {}) };
   applySettings(settings);
   return settings;
 }
 
-/** 將設定表單的值更新為目前的設定 */
 function populateSettingsForm(settings) {
   primaryColorInput.value = settings.primaryColor;
   iconColorInput.value = settings.iconColor;
   panelBgColorInput.value = settings.panelBgColor;
 }
 
-/** 進入刪除模式 */
+// --- Mode Helpers ---
+function syncSelectAllCheckbox() {
+  const checkboxes = ul.querySelectorAll(".delete-checkbox");
+  if (checkboxes.length === 0) {
+    selectAllCheckbox.checked = false;
+    return;
+  }
+  selectAllCheckbox.checked = Array.from(checkboxes).every((cb) => cb.checked);
+}
+
 function enterDeleteMode() {
+  if (selecting) exitSelectMode(true);
   deleteMode = true;
   addBtn.classList.add("hidden");
   settingsBtn.classList.add("hidden");
@@ -63,7 +87,6 @@ function enterDeleteMode() {
   render();
 }
 
-/** 離開刪除模式 */
 function exitDeleteMode() {
   deleteMode = false;
   addBtn.classList.remove("hidden");
@@ -74,78 +97,90 @@ function exitDeleteMode() {
   render();
 }
 
-/** 離開選取模式 */
-function exitSelectMode() {
+function enterSelectMode() {
+  if (deleteMode) exitDeleteMode();
+  selecting = true;
+  addBtn.textContent = "取消";
+  addBtn.classList.add("cancel-select-btn");
+  parent.postMessage({ type: "enterSelectMode" }, "*");
+}
+
+function exitSelectMode(notifyParent = true) {
   selecting = false;
-  addBtn.textContent = "＋";
-  addBtn.classList.remove('cancel-select-btn');
-  parent.postMessage({ type: "exitSelectMode" }, "*");
-  // 如果在選取模式下，也退出刪除模式
-  if (deleteMode) {
-    exitDeleteMode();
+  addBtn.innerHTML = addBtnIconHTML;
+  addBtn.classList.remove("cancel-select-btn");
+  if (notifyParent) {
+    parent.postMessage({ type: "exitSelectMode" }, "*");
   }
 }
 
-/** 進入編輯模式 */
-function enterEditMode(li, bookmark, index) {
-  const nameSpan = li.querySelector('span');
-  const editBtn = li.querySelector('.edit-btn');
-  const deleteBtn = li.querySelector('button:not(.edit-btn)'); // Assuming delete button is the other button
+// --- Edit Mode ---
+function enterEditMode(li, bookmark) {
+  const nameSpan = li.querySelector("span");
+  const editBtn = li.querySelector(".edit-btn");
+  const deleteBtn = li.querySelector(".delete-btn");
 
-  nameSpan.classList.add('hidden');
-  editBtn.classList.add('hidden');
-  if (deleteBtn) deleteBtn.classList.add('hidden');
+  li.draggable = false;
+  nameSpan.classList.add("hidden");
+  editBtn.classList.add("hidden");
+  if (deleteBtn) deleteBtn.classList.add("hidden");
 
-  const input = document.createElement('input');
-  input.type = 'text';
+  const input = document.createElement("input");
+  input.type = "text";
   input.value = bookmark.name;
-  input.className = 'edit-input';
+  input.className = "edit-input";
   li.insertBefore(input, nameSpan);
   input.focus();
+  input.select();
 
-  const saveBtn = document.createElement('button');
-  saveBtn.textContent = 'O';
-  saveBtn.className = 'save-btn';
+  const saveBtn = document.createElement("button");
+  saveBtn.textContent = "O";
+  saveBtn.className = "save-btn";
   li.appendChild(saveBtn);
 
-  const cancelBtn = document.createElement('button');
-  cancelBtn.textContent = 'X';
-  cancelBtn.className = 'cancel-btn';
+  const cancelBtn = document.createElement("button");
+  cancelBtn.textContent = "X";
+  cancelBtn.className = "cancel-btn";
   li.appendChild(cancelBtn);
 
-  saveBtn.onclick = () => {
-    bookmark.name = input.value;
-    localStorage.setItem("swaggerBookmarks_" + key, JSON.stringify(bookmarks));
+  saveBtn.onclick = async (e) => {
+    e.stopPropagation();
+    const trimmed = input.value.trim();
+    if (trimmed) {
+      bookmark.name = trimmed;
+      await saveBookmarks();
+    }
     render();
   };
 
-  cancelBtn.onclick = () => {
-    render(); // Simply re-render to exit edit mode without saving
+  cancelBtn.onclick = (e) => {
+    e.stopPropagation();
+    render();
   };
 
-  input.addEventListener('keydown', (e) => {
-    if (e.key === 'Enter') {
+  input.addEventListener("keydown", (e) => {
+    if (e.key === "Enter") {
       saveBtn.click();
-    } else if (e.key === 'Escape') {
+    } else if (e.key === "Escape") {
       cancelBtn.click();
     }
   });
 }
 
-/** 渲染書籤列表 */
+// --- Render ---
 function render() {
   ul.innerHTML = "";
   bookmarks.forEach((b, i) => {
     const li = document.createElement("li");
     li.dataset.index = i;
-    li.draggable = !deleteMode; // 在刪除模式下不可拖曳
+    li.draggable = !deleteMode;
 
-    // 根據是否為刪除模式，決定要顯示 checkbox 還是拖曳 handle
     if (deleteMode) {
       const checkbox = document.createElement("input");
       checkbox.type = "checkbox";
       checkbox.className = "delete-checkbox";
       checkbox.dataset.index = i;
+      checkbox.onchange = syncSelectAllCheckbox;
       li.appendChild(checkbox);
     } else {
       const handle = document.createElement("div");
@@ -162,11 +197,11 @@ function render() {
     nameSpan.textContent = b.name;
     nameSpan.style.flexGrow = "1";
     nameSpan.onclick = () => {
-      // 在刪除模式下，點擊 span 也會勾選 checkbox
       if (deleteMode) {
         const checkbox = li.querySelector(".delete-checkbox");
         if (checkbox) {
           checkbox.checked = !checkbox.checked;
+          syncSelectAllCheckbox();
         }
       } else {
         parent.postMessage({ type: "scrollToElement", selector: b.selector }, "*");
@@ -184,133 +219,117 @@ function render() {
     editBtn.style.display = deleteMode ? "none" : "block";
     editBtn.onclick = (e) => {
       e.stopPropagation();
-      enterEditMode(li, b, i);
+      enterEditMode(li, b);
     };
     li.appendChild(editBtn);
 
     const deleteBtn = document.createElement("button");
+    deleteBtn.className = "delete-btn";
     deleteBtn.textContent = "×";
-    deleteBtn.style.display = deleteMode ? "none" : "block"; // 在刪除模式下隱藏
-    deleteBtn.onclick = (e) => {
+    deleteBtn.style.display = deleteMode ? "none" : "block";
+    deleteBtn.onclick = async (e) => {
       e.stopPropagation();
       bookmarks.splice(i, 1);
-      localStorage.setItem("swaggerBookmarks_" + key, JSON.stringify(bookmarks));
+      await saveBookmarks();
       render();
     };
     li.appendChild(deleteBtn);
+
     ul.appendChild(li);
   });
+
+  if (deleteMode) syncSelectAllCheckbox();
 }
 
-// --- Event Listeners ---
-// 當開始拖曳時
-ul.addEventListener('dragstart', (e) => {
-  if (deleteMode) {
+// --- Drag & Drop ---
+ul.addEventListener("dragstart", (e) => {
+  const item = e.target.closest("li");
+  if (deleteMode || !item || !item.draggable) {
     e.preventDefault();
     return;
   }
-  draggedItem = e.target;
-  // 使用 setTimeout 讓瀏覽器有時間渲染拖曳影像
+  draggedItem = item;
   setTimeout(() => {
     if (draggedItem) {
-      draggedItem.classList.add('dragging');
+      draggedItem.classList.add("dragging");
     }
   }, 0);
 });
 
-// 當拖曳經過其他元素時
-ul.addEventListener('dragover', (e) => {
-  e.preventDefault(); // 必須阻止預設行為才能觸發 drop
-  if (deleteMode || !draggedItem) return;
-
-  const target = e.target.closest('li');
-  if (target && target !== draggedItem) {
-    // 移除所有預覽線
-    ul.querySelectorAll('li').forEach(item => {
-      item.classList.remove('drag-over-top', 'drag-over-bottom');
-    });
-
-    const rect = target.getBoundingClientRect();
-    const offset = e.clientY - rect.top;
-
-    // 如果滑鼠在目標元素的前半部分，就在上方顯示預覽線，否則在下方
-    if (offset < rect.height / 2) {
-      target.classList.add('drag-over-top');
-    } else {
-      target.classList.add('drag-over-bottom');
-    }
-  }
-});
-
-// 當拖曳離開一個可放置區域時
-ul.addEventListener('dragleave', (e) => {
-  const target = e.target.closest('li');
-  if (target) {
-    target.classList.remove('drag-over-top', 'drag-over-bottom');
-  }
-});
-
-// 當拖曳結束 (放下) 時
-ul.addEventListener('drop', (e) => {
+ul.addEventListener("dragover", (e) => {
   e.preventDefault();
   if (deleteMode || !draggedItem) return;
 
-  const target = e.target.closest('li');
-  if (target) {
-    target.classList.remove('drag-over-top', 'drag-over-bottom');
-
-    const fromIndex = parseInt(draggedItem.dataset.index, 10);
-    let toIndex = parseInt(target.dataset.index, 10);
+  const target = e.target.closest("li");
+  if (target && target !== draggedItem) {
+    ul.querySelectorAll("li").forEach((item) => {
+      item.classList.remove("drag-over-top", "drag-over-bottom");
+    });
 
     const rect = target.getBoundingClientRect();
     const offset = e.clientY - rect.top;
-
-    // 如果是放在目標的下半部，目標索引要加 1
-    if (offset > rect.height / 2) {
-      toIndex++;
+    if (offset < rect.height / 2) {
+      target.classList.add("drag-over-top");
+    } else {
+      target.classList.add("drag-over-bottom");
     }
-
-    // 如果是從上面移到下面，目標索引要減 1
-    if (fromIndex < toIndex) {
-      toIndex--;
-    }
-
-    // 更新書籤陣列
-    const [reorderedItem] = bookmarks.splice(fromIndex, 1);
-    bookmarks.splice(toIndex, 0, reorderedItem);
-
-    // 儲存並重新渲染
-    localStorage.setItem("swaggerBookmarks_" + key, JSON.stringify(bookmarks));
-    render();
   }
 });
 
-// 不管成功或失敗，當拖曳操作完全結束時
-ul.addEventListener('dragend', () => {
+ul.addEventListener("dragleave", (e) => {
+  const target = e.target.closest("li");
+  if (target) {
+    target.classList.remove("drag-over-top", "drag-over-bottom");
+  }
+});
+
+ul.addEventListener("drop", async (e) => {
+  e.preventDefault();
+  if (deleteMode || !draggedItem) return;
+
+  const target = e.target.closest("li");
+  if (!target || target === draggedItem) return;
+
+  target.classList.remove("drag-over-top", "drag-over-bottom");
+
+  const fromIndex = parseInt(draggedItem.dataset.index, 10);
+  let toIndex = parseInt(target.dataset.index, 10);
+  if (Number.isNaN(fromIndex) || Number.isNaN(toIndex)) return;
+
+  const rect = target.getBoundingClientRect();
+  const offset = e.clientY - rect.top;
+  if (offset > rect.height / 2) {
+    toIndex++;
+  }
+  if (fromIndex < toIndex) {
+    toIndex--;
+  }
+
+  const [reorderedItem] = bookmarks.splice(fromIndex, 1);
+  bookmarks.splice(toIndex, 0, reorderedItem);
+  await saveBookmarks();
+  render();
+});
+
+ul.addEventListener("dragend", () => {
   if (draggedItem) {
-    draggedItem.classList.remove('dragging');
+    draggedItem.classList.remove("dragging");
     draggedItem = null;
-    // 清理所有可能殘留的預覽線
-    ul.querySelectorAll('li').forEach(item => {
-      item.classList.remove('drag-over-top', 'drag-over-bottom');
+    ul.querySelectorAll("li").forEach((item) => {
+      item.classList.remove("drag-over-top", "drag-over-bottom");
     });
   }
 });
 
-// "新增書籤" 按鈕
+// --- UI Controls ---
 addBtn.onclick = () => {
   if (!selecting) {
-    // 進入選取模式
-    selecting = true;
-    addBtn.textContent = "取消";
-    addBtn.classList.add('cancel-select-btn');
-    parent.postMessage({ type: "enterSelectMode" }, "*");
+    enterSelectMode();
   } else {
-    exitSelectMode();
+    exitSelectMode(true);
   }
 };
 
-// "刪除模式" 按鈕
 deleteModeBtn.onclick = () => {
   if (deleteMode) {
     exitDeleteMode();
@@ -319,88 +338,95 @@ deleteModeBtn.onclick = () => {
   }
 };
 
-// "全選" checkbox
 selectAllCheckbox.onchange = (e) => {
   const checkboxes = ul.querySelectorAll(".delete-checkbox");
-  checkboxes.forEach(checkbox => {
+  checkboxes.forEach((checkbox) => {
     checkbox.checked = e.target.checked;
   });
 };
 
-// "刪除選取" 按鈕
-deleteSelectedBtn.onclick = () => {
+deleteSelectedBtn.onclick = async () => {
   const checkboxes = ul.querySelectorAll(".delete-checkbox:checked");
-  const indicesToDelete = Array.from(checkboxes).map(cb => parseInt(cb.dataset.index, 10));
+  const indicesToDelete = Array.from(checkboxes).map((cb) => parseInt(cb.dataset.index, 10));
 
   if (indicesToDelete.length === 0) {
     alert("請先選取要刪除的書籤。");
     return;
   }
 
-  // 顯示確認對話框
   if (confirm(`確定要刪除 ${indicesToDelete.length} 個書籤嗎？`)) {
-    // 從後往前刪除，避免 index 錯亂
-    indicesToDelete.sort((a, b) => b - a).forEach(index => {
+    indicesToDelete.sort((a, b) => b - a).forEach((index) => {
       bookmarks.splice(index, 1);
     });
-
-    localStorage.setItem("swaggerBookmarks_" + key, JSON.stringify(bookmarks));
-    render(); // 重新渲染以反映刪除後的列表
-    exitDeleteMode(); // 刪除完成後退出刪除模式
+    await saveBookmarks();
+    exitDeleteMode();
   }
 };
 
+// --- Messages & Storage Sync ---
+window.addEventListener("message", async (e) => {
+  if (e.source !== parent || !e.data || typeof e.data !== "object") return;
 
-// 來自 content script 或自身的訊息
-window.addEventListener("message", (e) => {
   if (e.data.type === "addBookmark") {
     bookmarks.push({ name: e.data.name, selector: e.data.selector });
-    localStorage.setItem("swaggerBookmarks_" + key, JSON.stringify(bookmarks));
+    await saveBookmarks();
     render();
-
-    exitSelectMode();
+    exitSelectMode(false);
   } else if (e.data.type === "exitSelectMode") {
-    selecting = false;
-    addBtn.textContent = "＋";
-    addBtn.style.background = "";
+    exitSelectMode(false);
   } else if (e.data.type === "expand") {
     document.body.classList.remove("collapsed");
   } else if (e.data.type === "collapse") {
     document.body.classList.add("collapsed");
+  } else if (e.data.type === "updatePageKey" && typeof e.data.key === "string") {
+    if (e.data.key !== pageKey) {
+      pageKey = e.data.key;
+      if (deleteMode) exitDeleteMode();
+      await loadBookmarks();
+    }
   }
 });
 
-window.addEventListener('keydown', (e) => {
-  if (selecting && e.key === 'Escape') {
-    exitSelectMode();
+window.addEventListener("keydown", (e) => {
+  if (selecting && e.key === "Escape") {
+    exitSelectMode(true);
   }
 });
 
-// 打開設定面板
-settingsBtn.onclick = () => {
-  const currentSettings = loadSettings();
+settingsBtn.onclick = async () => {
+  const currentSettings = await loadSettings();
   populateSettingsForm(currentSettings);
   settingsPanel.classList.remove("hidden");
 };
 
-// 關閉設定面板
 closeSettingsBtn.onclick = () => {
   settingsPanel.classList.add("hidden");
 };
 
-// 儲存設定
-saveSettingsBtn.onclick = () => {
+saveSettingsBtn.onclick = async () => {
   const newSettings = {
     primaryColor: primaryColorInput.value,
     iconColor: iconColorInput.value,
     panelBgColor: panelBgColorInput.value,
   };
-  localStorage.setItem("swaggerBookmarks_settings", JSON.stringify(newSettings));
+  await chrome.storage.local.set({ [SETTINGS_KEY]: newSettings });
   applySettings(newSettings);
   settingsPanel.classList.add("hidden");
 };
 
+chrome.storage.onChanged.addListener((changes, areaName) => {
+  if (areaName !== "local") return;
+  if (changes[SETTINGS_KEY]) {
+    applySettings({ ...defaultSettings, ...(changes[SETTINGS_KEY].newValue || {}) });
+  }
+  const storageKey = bookmarksStorageKey();
+  if (changes[storageKey]) {
+    bookmarks = Array.isArray(changes[storageKey].newValue) ? changes[storageKey].newValue : [];
+    render();
+  }
+});
+
 // --- Initial Run ---
 document.body.classList.add("collapsed");
-loadSettings(); // 首次載入時就讀取並套用設定
-render();
+loadSettings();
+loadBookmarks();
