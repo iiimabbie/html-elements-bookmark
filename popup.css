@@ -183,11 +183,27 @@ body {
   gap: 8px;
 }
 
+.page-meta {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+  flex: 1;
+}
+
 .page-url {
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
   font-size: 12px;
+}
+
+.page-suburl {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-size: 10px;
+  color: var(--muted-color);
+  margin-top: 1px;
 }
 
 .page-bookmarks-count {
@@ -199,6 +215,7 @@ body {
   padding: 1px 6px;
 }
 
+.edit-page-btn,
 .delete-page-btn {
   flex-shrink: 0;
   background: none;
@@ -212,9 +229,54 @@ body {
   justify-content: center;
 }
 
+.edit-page-btn:hover {
+  color: var(--primary-color);
+  background: rgba(0, 0, 0, 0.05);
+}
+
 .delete-page-btn:hover {
   color: var(--danger-color);
   background: rgba(0, 0, 0, 0.05);
+}
+
+.page-edit-input {
+  flex: 1 1 0;
+  min-width: 0;
+  padding: 3px 6px;
+  border: 1px solid var(--primary-color);
+  border-radius: 4px;
+  font-size: 12px;
+  font-family: inherit;
+  outline: none;
+}
+
+.page-save-btn,
+.page-cancel-btn {
+  flex-shrink: 0;
+  border: none;
+  border-radius: 4px;
+  padding: 4px 6px;
+  cursor: pointer;
+  color: #ffffff;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+}
+
+.page-save-btn {
+  background: var(--primary-color);
+}
+
+.page-save-btn:hover {
+  filter: brightness(0.92);
+}
+
+.page-cancel-btn {
+  background: #aaaaaa;
+}
+
+.page-cancel-btn:hover {
+  background: #999999;
 }
 
 .empty-state {
