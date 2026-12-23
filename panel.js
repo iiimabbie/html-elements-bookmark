@@ -115,7 +115,27 @@ function exitSelectMode(notifyParent = true) {
 }
 
 // --- Edit Mode ---
+function exitEditMode(li, bookmark) {
+  li.querySelector(".edit-input")?.remove();
+  li.querySelector(".save-btn")?.remove();
+  li.querySelector(".cancel-btn")?.remove();
+
+  const nameSpan = li.querySelector("span");
+  const editBtn = li.querySelector(".edit-btn");
+  const deleteBtn = li.querySelector(".delete-btn");
+
+  if (nameSpan) {
+    if (bookmark) nameSpan.textContent = bookmark.name;
+    nameSpan.classList.remove("hidden");
+  }
+  if (editBtn) editBtn.classList.remove("hidden");
+  if (deleteBtn) deleteBtn.classList.remove("hidden");
+  li.draggable = !deleteMode;
+}
+
 function enterEditMode(li, bookmark) {
+  if (li.querySelector(".edit-input")) return;
+
   const nameSpan = li.querySelector("span");
   const editBtn = li.querySelector(".edit-btn");
   const deleteBtn = li.querySelector(".delete-btn");
@@ -155,17 +175,22 @@ function enterEditMode(li, bookmark) {
 
   saveBtn.onclick = async (e) => {
     e.stopPropagation();
+    const idx = parseInt(li.dataset.index, 10);
+    const target = bookmarks[idx];
     const trimmed = input.value.trim();
-    if (trimmed) {
-      bookmark.name = trimmed;
+    if (target && trimmed) {
+      target.name = trimmed;
+      exitEditMode(li, target);
       await saveBookmarks();
+    } else {
+      exitEditMode(li, target || bookmark);
     }
-    render();
   };
 
   cancelBtn.onclick = (e) => {
     e.stopPropagation();
-    render();
+    const idx = parseInt(li.dataset.index, 10);
+    exitEditMode(li, bookmarks[idx] || bookmark);
   };
 
   input.addEventListener("keydown", (e) => {
@@ -442,7 +467,9 @@ chrome.storage.onChanged.addListener((changes, areaName) => {
   const storageKey = bookmarksStorageKey();
   if (changes[storageKey]) {
     bookmarks = Array.isArray(changes[storageKey].newValue) ? changes[storageKey].newValue : [];
-    render();
+    if (!ul.querySelector(".edit-input")) {
+      render();
+    }
   }
 });
 
