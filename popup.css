@@ -289,7 +289,7 @@ body {
 .popup-footer {
   display: flex;
   gap: 8px;
-  padding: 8px 12px 10px;
+  padding: 8px 12px 6px;
   border-top: 1px solid var(--border-color);
   background: #ffffff;
 }
@@ -312,11 +312,32 @@ body {
 }
 
 .status-msg {
-  padding: 6px 12px 8px;
+  padding: 4px 12px 6px;
   font-size: 11px;
   color: var(--primary-color);
   background: #ffffff;
   text-align: center;
+}
+
+.repo-footer {
+  padding: 2px 12px 9px;
+  background: #ffffff;
+  text-align: center;
+}
+
+.repo-link {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 5px;
+  font-size: 11px;
+  color: #8c959f;
+  text-decoration: none;
+  transition: color 0.15s ease;
+}
+
+.repo-link:hover {
+  color: var(--primary-color);
 }
 
 .hidden {
