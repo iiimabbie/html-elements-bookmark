@@ -5,6 +5,7 @@
   const DISABLED_HOSTS_KEY = "disabledHosts";
   const SETTINGS_KEY = "settings";
   const FAB_POS_KEY = "fabPosition";
+  const STABLE_ATTRS = ["data-block-id", "data-testid", "data-id", "data-node-id", "name"];
   const FAB_SIZE = 34;
   const PANEL_WIDTH = 260;
   const PANEL_HEIGHT = 320;
@@ -28,9 +29,20 @@
   let dragging = false;
   let fabX = 0;
   let fabY = 100;
+  let lastPageKey = "";
 
   function getPageKey() {
     return location.origin + location.pathname + location.search;
+  }
+
+  function syncPageKey() {
+    const nextKey = getPageKey();
+    if (nextKey !== lastPageKey) {
+      lastPageKey = nextKey;
+      if (iframe) {
+        iframe.contentWindow?.postMessage({ type: "updatePageKey", key: nextKey }, "*");
+      }
+    }
   }
 
   function clamp(val, min, max) {
@@ -94,6 +106,7 @@
   function openPanel() {
     if (!iframe || dragging) return;
     cancelClose();
+    syncPageKey();
     const { x, y, openLeft } = computePanelPos();
     iframe.style.transformOrigin = openLeft ? "top right" : "top left";
     iframe.style.transform = `translate3d(${x}px, ${y}px, 0) scale(1)`;
@@ -244,9 +257,10 @@
     applyFabPos(initX, initY);
     document.body.appendChild(fabHost);
 
+    lastPageKey = getPageKey();
     iframe = document.createElement("iframe");
     iframe.id = "swaggerBookmarkPanel";
-    iframe.src = panelURL + "?key=" + encodeURIComponent(getPageKey());
+    iframe.src = panelURL + "?key=" + encodeURIComponent(lastPageKey);
     const initPanelPos = computePanelPos();
     iframe.style.cssText = `
       position: fixed;
@@ -314,21 +328,7 @@
     }
 
     if (e.data.type === "scrollToElement") {
-      let el = null;
-      try {
-        el = document.querySelector(e.data.selector);
-      } catch {
-        el = null;
-      }
-      if (el) {
-        el.scrollIntoView({ behavior: "smooth", block: "center" });
-        el.classList.remove("flash-highlight");
-        void el.offsetWidth;
-        el.classList.add("flash-highlight");
-        setTimeout(() => {
-          el.classList.remove("flash-highlight");
-        }, 1000);
-      }
+      scrollToBookmark(e.data);
     } else if (e.data.type === "enterSelectMode") {
       selecting = true;
       currentEl = null;
@@ -339,11 +339,11 @@
     }
   });
 
-  window.addEventListener("popstate", () => {
-    if (iframe) {
-      iframe.contentWindow?.postMessage({ type: "updatePageKey", key: getPageKey() }, "*");
-    }
-  });
+  window.addEventListener("popstate", syncPageKey);
+  window.addEventListener("hashchange", syncPageKey);
+  if (window.navigation && typeof window.navigation.addEventListener === "function") {
+    window.navigation.addEventListener("currententrychange", syncPageKey);
+  }
 
   document.addEventListener("keydown", (e) => {
     if (selecting && e.key === "Escape") {
@@ -370,28 +370,140 @@
     e.preventDefault();
     e.stopPropagation();
 
+    syncPageKey();
     const selector = getUniqueSelector(currentEl);
-    const name = currentEl.textContent.trim().slice(0, 40) || selector;
+    const normalizedText = normalizeText(currentEl.textContent);
+    const name = normalizedText.slice(0, 40) || selector;
+    const text = normalizedText.slice(0, 80);
+    const tag = currentEl.tagName.toLowerCase();
+    const expanders = collectExpanders(currentEl);
 
-    iframe.contentWindow?.postMessage({ type: "addBookmark", name, selector }, "*");
+    iframe.contentWindow?.postMessage({ type: "addBookmark", name, selector, text, tag, expanders }, "*");
     stopSelecting(true);
   }, true);
 
-  function getUniqueSelector(el) {
-    if (el.id) {
-      const idSelector = "#" + CSS.escape(el.id);
-      if (document.querySelectorAll(idSelector).length === 1) {
-        return idSelector;
+  function collectExpanders(el) {
+    const selectors = [];
+    const seen = new Set();
+    let cur = el.parentElement;
+    while (cur && cur.nodeType === 1 && cur.tagName.toLowerCase() !== "body") {
+      let toggle = null;
+      if (cur.classList.contains("opblock-tag-section")) {
+        toggle = cur.querySelector(".opblock-tag");
+      } else {
+        toggle = cur.querySelector(":scope > [aria-expanded='true'], :scope > * > [aria-expanded='true']");
       }
+      if (toggle && toggle !== el && !toggle.contains(el)) {
+        const sel = getUniqueSelector(toggle);
+        if (sel && !seen.has(sel)) {
+          seen.add(sel);
+          selectors.unshift(sel);
+        }
+      }
+      cur = cur.parentElement;
     }
+    return selectors;
+  }
+
+  function isCollapsedToggle(toggle) {
+    const expanded = toggle.getAttribute("aria-expanded");
+    if (expanded === "false") return true;
+    if (expanded === "true") return false;
+    const tagSection = toggle.closest(".opblock-tag-section");
+    if (tagSection) return !tagSection.classList.contains("is-open");
+    return false;
+  }
+
+  function openAncestorDetails(el) {
+    let cur = el.parentElement;
+    while (cur) {
+      if (cur.tagName === "DETAILS" && !cur.open) {
+        cur.open = true;
+      }
+      cur = cur.parentElement;
+    }
+  }
+
+  function isElementHidden(el) {
+    if (!el || !el.isConnected) return true;
+    const style = getComputedStyle(el);
+    if (style.display === "none" || style.visibility === "hidden") return true;
+    return el.offsetParent === null && style.position !== "fixed";
+  }
+
+  async function scrollToBookmark(data) {
+    let el = findBookmarkElement(data);
+    if (el) openAncestorDetails(el);
+
+    if ((!el || isElementHidden(el)) && Array.isArray(data.expanders) && data.expanders.length > 0) {
+      for (const sel of data.expanders) {
+        let toggle = null;
+        try {
+          toggle = document.querySelector(sel);
+        } catch {}
+        if (toggle && isCollapsedToggle(toggle)) {
+          toggle.click();
+          await new Promise((r) => setTimeout(r, 60));
+        }
+      }
+      el = findBookmarkElement(data);
+      if (el) openAncestorDetails(el);
+    }
+
+    if (!el) return;
+    el.scrollIntoView({ behavior: "smooth", block: "center" });
+    el.classList.remove("flash-highlight");
+    void el.offsetWidth;
+    el.classList.add("flash-highlight");
+    setTimeout(() => {
+      el.classList.remove("flash-highlight");
+    }, 1000);
+  }
+
+  function normalizeText(str) {
+    return (str || "").replace(/\s+/g, " ").trim();
+  }
+
+  function escapeAttrValue(val) {
+    return String(val)
+      .replace(/\\/g, "\\\\")
+      .replace(/"/g, '\\"')
+      .replace(/\n/g, "\\a ");
+  }
+
+  function isUniqueSelector(sel) {
+    try {
+      return document.querySelectorAll(sel).length === 1;
+    } catch {
+      return false;
+    }
+  }
+
+  function getUniqueAnchorSelector(node) {
+    if (node.id) {
+      const idSelector = "#" + CSS.escape(node.id);
+      if (isUniqueSelector(idSelector)) return idSelector;
+    }
+    for (const attr of STABLE_ATTRS) {
+      const val = node.getAttribute(attr);
+      if (!val) continue;
+      const attrSelector = `[${attr}="${escapeAttrValue(val)}"]`;
+      if (isUniqueSelector(attrSelector)) return attrSelector;
+    }
+    return null;
+  }
+
+  function getUniqueSelector(el) {
+    const direct = getUniqueAnchorSelector(el);
+    if (direct) return direct;
 
     const path = [];
     let current = el;
     while (current && current.nodeType === 1 && current.tagName.toLowerCase() !== "html") {
-      if (current !== el && current.id) {
-        const ancestorId = "#" + CSS.escape(current.id);
-        if (document.querySelectorAll(ancestorId).length === 1) {
-          path.unshift(ancestorId);
+      if (current !== el) {
+        const anchor = getUniqueAnchorSelector(current);
+        if (anchor) {
+          path.unshift(anchor);
           break;
         }
       }
@@ -404,6 +516,55 @@
       current = current.parentElement;
     }
     return path.join(" > ") || el.tagName.toLowerCase();
+  }
+
+  function findByText(root, text, tag) {
+    const needle = normalizeText(text);
+    if (needle.length < 2) return null;
+
+    const candidates = tag ? root.querySelectorAll(tag) : root.querySelectorAll("*");
+    let best = null;
+    let bestLen = Infinity;
+
+    for (const el of candidates) {
+      if (el === iframe || el === fabHost || (iframe && iframe.contains(el)) || (fabHost && fabHost.contains(el))) {
+        continue;
+      }
+      const elText = normalizeText(el.textContent);
+      if (!elText) continue;
+      const matches = elText === needle || (needle.length >= 20 && elText.startsWith(needle));
+      if (matches && elText.length < bestLen) {
+        best = el;
+        bestLen = elText.length;
+      }
+    }
+    return best;
+  }
+
+  function findBookmarkElement({ selector, text, tag }) {
+    if (selector) {
+      try {
+        const direct = document.querySelector(selector);
+        if (direct) return direct;
+      } catch {}
+
+      if (selector.includes(" > ")) {
+        const anchorSel = selector.split(" > ")[0];
+        if (anchorSel.startsWith("#") || anchorSel.startsWith("[")) {
+          try {
+            const anchor = document.querySelector(anchorSel);
+            if (anchor) {
+              return (text && findByText(anchor, text, tag)) || anchor;
+            }
+          } catch {}
+        }
+      }
+    }
+
+    if (text) {
+      return findByText(document.body || document, text, tag) || (tag ? findByText(document.body || document, text, "") : null);
+    }
+    return null;
   }
 
   chrome.storage.onChanged.addListener((changes, areaName) => {

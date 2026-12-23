@@ -244,7 +244,13 @@ function render() {
           syncSelectAllCheckbox();
         }
       } else {
-        parent.postMessage({ type: "scrollToElement", selector: b.selector }, "*");
+        parent.postMessage({
+          type: "scrollToElement",
+          selector: b.selector,
+          text: b.text || b.name,
+          tag: b.tag || "",
+          expanders: Array.isArray(b.expanders) ? b.expanders : [],
+        }, "*");
       }
     };
     li.appendChild(nameSpan);
@@ -414,7 +420,13 @@ window.addEventListener("message", async (e) => {
   if (e.source !== parent || !e.data || typeof e.data !== "object") return;
 
   if (e.data.type === "addBookmark") {
-    bookmarks.push({ name: e.data.name, selector: e.data.selector });
+    const entry = { name: e.data.name, selector: e.data.selector };
+    if (e.data.text) entry.text = e.data.text;
+    if (e.data.tag) entry.tag = e.data.tag;
+    if (Array.isArray(e.data.expanders) && e.data.expanders.length > 0) {
+      entry.expanders = e.data.expanders;
+    }
+    bookmarks.push(entry);
     await saveBookmarks();
     render();
     exitSelectMode(false);
