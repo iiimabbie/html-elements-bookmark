@@ -374,10 +374,6 @@ window.addEventListener("message", async (e) => {
     exitSelectMode(false);
   } else if (e.data.type === "exitSelectMode") {
     exitSelectMode(false);
-  } else if (e.data.type === "expand") {
-    document.body.classList.remove("collapsed");
-  } else if (e.data.type === "collapse") {
-    document.body.classList.add("collapsed");
   } else if (e.data.type === "updatePageKey" && typeof e.data.key === "string") {
     if (e.data.key !== pageKey) {
       pageKey = e.data.key;
@@ -397,10 +393,12 @@ settingsBtn.onclick = async () => {
   const currentSettings = await loadSettings();
   populateSettingsForm(currentSettings);
   settingsPanel.classList.remove("hidden");
+  parent.postMessage({ type: "pinPanel", pinned: true }, "*");
 };
 
 closeSettingsBtn.onclick = () => {
   settingsPanel.classList.add("hidden");
+  parent.postMessage({ type: "pinPanel", pinned: false }, "*");
 };
 
 saveSettingsBtn.onclick = async () => {
@@ -412,6 +410,7 @@ saveSettingsBtn.onclick = async () => {
   await chrome.storage.local.set({ [SETTINGS_KEY]: newSettings });
   applySettings(newSettings);
   settingsPanel.classList.add("hidden");
+  parent.postMessage({ type: "pinPanel", pinned: false }, "*");
 };
 
 chrome.storage.onChanged.addListener((changes, areaName) => {
@@ -427,6 +426,5 @@ chrome.storage.onChanged.addListener((changes, areaName) => {
 });
 
 // --- Initial Run ---
-document.body.classList.add("collapsed");
 loadSettings();
 loadBookmarks();

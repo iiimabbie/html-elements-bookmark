@@ -3,19 +3,68 @@
   window.__htmlElementsBookmarkLoaded = true;
 
   const DISABLED_HOSTS_KEY = "disabledHosts";
+  const SETTINGS_KEY = "settings";
+  const FAB_POS_KEY = "fabPosition";
+  const FAB_SIZE = 34;
+  const PANEL_WIDTH = 260;
+  const PANEL_HEIGHT = 320;
+  const PANEL_GAP = 8;
+  const EDGE_MARGIN = 8;
+  const CLOSE_DELAY_MS = 180;
+
   const hostKey = location.hostname || location.pathname;
   const panelURL = chrome.runtime.getURL("panel.html");
-  const collapsedSize = 30;
-  const animationDuration = 200;
 
+  let fabHost = null;
+  let fabBtn = null;
   let iframe = null;
   let hoverBox = null;
   let styleInjected = false;
   let selecting = false;
   let currentEl = null;
+  let panelOpen = false;
+  let panelPinned = false;
+  let closeTimer = null;
+  let dragging = false;
+  let fabX = 0;
+  let fabY = 100;
 
   function getPageKey() {
     return location.origin + location.pathname + location.search;
+  }
+
+  function clamp(val, min, max) {
+    return Math.min(Math.max(val, min), Math.max(min, max));
+  }
+
+  function clampFabPos(x, y) {
+    return {
+      x: clamp(x, EDGE_MARGIN, window.innerWidth - FAB_SIZE - EDGE_MARGIN),
+      y: clamp(y, EDGE_MARGIN, window.innerHeight - FAB_SIZE - EDGE_MARGIN),
+    };
+  }
+
+  function applyFabPos(x, y) {
+    const pos = clampFabPos(x, y);
+    fabX = pos.x;
+    fabY = pos.y;
+    if (fabHost) {
+      fabHost.style.transform = `translate3d(${fabX}px, ${fabY}px, 0)`;
+    }
+  }
+
+  function computePanelPos() {
+    const openLeft = fabX + FAB_SIZE / 2 > window.innerWidth / 2;
+    const rawX = openLeft ? fabX - PANEL_WIDTH - PANEL_GAP : fabX + FAB_SIZE + PANEL_GAP;
+    const x = clamp(rawX, EDGE_MARGIN, window.innerWidth - PANEL_WIDTH - EDGE_MARGIN);
+    const y = clamp(fabY, EDGE_MARGIN, window.innerHeight - PANEL_HEIGHT - EDGE_MARGIN);
+    return { x, y, openLeft };
+  }
+
+  function applyFabTheme(settings) {
+    if (!fabBtn) return;
+    fabBtn.style.setProperty("--primary-color", settings?.primaryColor || "#0078d7");
+    fabBtn.style.setProperty("--icon-color", settings?.iconColor || "#ffffff");
   }
 
   function ensureStyle() {
@@ -35,24 +84,42 @@
     styleInjected = true;
   }
 
-  function expandPanel() {
-    if (!iframe) return;
-    iframe.style.width = "260px";
-    iframe.style.height = "320px";
-    iframe.style.borderRadius = "8px";
-    iframe.style.boxShadow = "-2px 0 8px rgba(0,0,0,0.2)";
-    iframe.style.right = "0";
-    iframe.contentWindow?.postMessage({ type: "expand" }, "*");
+  function cancelClose() {
+    if (closeTimer) {
+      clearTimeout(closeTimer);
+      closeTimer = null;
+    }
   }
 
-  function collapsePanel() {
+  function openPanel() {
+    if (!iframe || dragging) return;
+    cancelClose();
+    const { x, y, openLeft } = computePanelPos();
+    iframe.style.transformOrigin = openLeft ? "top right" : "top left";
+    iframe.style.transform = `translate3d(${x}px, ${y}px, 0) scale(1)`;
+    iframe.style.opacity = "1";
+    iframe.style.pointerEvents = "auto";
+    panelOpen = true;
+  }
+
+  function closePanel() {
+    cancelClose();
     if (!iframe) return;
-    iframe.style.width = collapsedSize + "px";
-    iframe.style.height = collapsedSize + "px";
-    iframe.style.borderRadius = "50%";
-    iframe.style.boxShadow = "0 2px 8px rgba(0,0,0,0.3)";
-    iframe.style.right = "20px";
-    iframe.contentWindow?.postMessage({ type: "collapse" }, "*");
+    const { x, y, openLeft } = computePanelPos();
+    iframe.style.transformOrigin = openLeft ? "top right" : "top left";
+    iframe.style.transform = `translate3d(${x}px, ${y}px, 0) scale(0.96)`;
+    iframe.style.opacity = "0";
+    iframe.style.pointerEvents = "none";
+    panelOpen = false;
+  }
+
+  function scheduleClose() {
+    if (panelPinned) return;
+    cancelClose();
+    closeTimer = setTimeout(() => {
+      closeTimer = null;
+      if (!panelPinned) closePanel();
+    }, CLOSE_DELAY_MS);
   }
 
   function stopSelecting(notifyPanel) {
@@ -64,36 +131,148 @@
     }
   }
 
-  function mountPanel() {
+  function setupFabDrag() {
+    let pointerDown = false;
+    let startX = 0;
+    let startY = 0;
+    let origX = 0;
+    let origY = 0;
+
+    fabHost.addEventListener("pointerdown", (e) => {
+      if (e.button !== 0) return;
+      pointerDown = true;
+      dragging = false;
+      startX = e.clientX;
+      startY = e.clientY;
+      origX = fabX;
+      origY = fabY;
+      fabHost.setPointerCapture(e.pointerId);
+    });
+
+    fabHost.addEventListener("pointermove", (e) => {
+      if (!pointerDown) return;
+      const dx = e.clientX - startX;
+      const dy = e.clientY - startY;
+      if (!dragging && Math.hypot(dx, dy) > 4) {
+        dragging = true;
+        fabBtn.classList.add("dragging");
+        closePanel();
+      }
+      if (dragging) {
+        applyFabPos(origX + dx, origY + dy);
+      }
+    });
+
+    function finishDrag(e) {
+      if (!pointerDown) return;
+      pointerDown = false;
+      if (fabHost.hasPointerCapture(e.pointerId)) {
+        fabHost.releasePointerCapture(e.pointerId);
+      }
+      if (dragging) {
+        dragging = false;
+        fabBtn.classList.remove("dragging");
+        chrome.storage.local.set({ [FAB_POS_KEY]: { x: fabX, y: fabY } });
+      } else {
+        openPanel();
+      }
+    }
+
+    fabHost.addEventListener("pointerup", finishDrag);
+    fabHost.addEventListener("pointercancel", finishDrag);
+  }
+
+  function mountPanel(savedPos, savedSettings) {
     if (!document.body) return;
-    if (iframe) {
+    if (iframe && fabHost) {
+      fabHost.style.display = "block";
       iframe.style.display = "block";
       return;
     }
 
     ensureStyle();
 
+    fabHost = document.createElement("div");
+    fabHost.id = "swaggerBookmarkFab";
+    fabHost.style.cssText = `
+      position: fixed;
+      left: 0;
+      top: 0;
+      width: ${FAB_SIZE}px;
+      height: ${FAB_SIZE}px;
+      z-index: 999999;
+      touch-action: none;
+      user-select: none;
+    `;
+    const shadow = fabHost.attachShadow({ mode: "open" });
+    shadow.innerHTML = `
+      <style>
+        button {
+          all: unset;
+          width: ${FAB_SIZE}px;
+          height: ${FAB_SIZE}px;
+          border-radius: 50%;
+          background: var(--primary-color, #0078d7);
+          color: var(--icon-color, #ffffff);
+          box-shadow: 0 2px 8px rgba(0, 0, 0, 0.3);
+          display: flex;
+          align-items: center;
+          justify-content: center;
+          cursor: grab;
+          transition: transform 0.12s ease, box-shadow 0.12s ease;
+        }
+        button:hover {
+          transform: scale(1.06);
+          box-shadow: 0 3px 10px rgba(0, 0, 0, 0.35);
+        }
+        button.dragging {
+          cursor: grabbing;
+          transform: scale(1.08);
+        }
+      </style>
+      <button type="button" title="頁面書籤（可拖曳移動）">
+        <svg xmlns="http://www.w3.org/2000/svg" width="16" height="16" viewBox="0 0 24 24" fill="currentColor">
+          <path d="M17 3H7c-1.1 0-2 .9-2 2v16l7-3 7 3V5c0-1.1-.9-2-2-2z" />
+        </svg>
+      </button>
+    `;
+    fabBtn = shadow.querySelector("button");
+    applyFabTheme(savedSettings);
+
+    const initX = savedPos && typeof savedPos.x === "number" ? savedPos.x : window.innerWidth - FAB_SIZE - 20;
+    const initY = savedPos && typeof savedPos.y === "number" ? savedPos.y : 100;
+    applyFabPos(initX, initY);
+    document.body.appendChild(fabHost);
+
     iframe = document.createElement("iframe");
     iframe.id = "swaggerBookmarkPanel";
     iframe.src = panelURL + "?key=" + encodeURIComponent(getPageKey());
+    const initPanelPos = computePanelPos();
     iframe.style.cssText = `
       position: fixed;
-      top: 100px;
-      right: 20px;
-      width: ${collapsedSize}px;
-      height: ${collapsedSize}px;
+      left: 0;
+      top: 0;
+      width: ${PANEL_WIDTH}px;
+      height: ${PANEL_HEIGHT}px;
       border: none;
+      border-radius: 8px;
       z-index: 999999;
       background: transparent;
-      box-shadow: 0 2px 8px rgba(0,0,0,0.3);
-      border-radius: 50%;
-      transition: all ${animationDuration / 1000}s ease-in-out;
+      box-shadow: 0 4px 16px rgba(0, 0, 0, 0.22);
       overflow: hidden;
+      opacity: 0;
+      pointer-events: none;
+      will-change: transform, opacity;
+      transition: opacity 0.14s ease, transform 0.14s cubic-bezier(0.2, 0, 0, 1);
+      transform: translate3d(${initPanelPos.x}px, ${initPanelPos.y}px, 0) scale(0.96);
     `;
     document.body.appendChild(iframe);
 
-    iframe.addEventListener("mouseenter", expandPanel);
-    iframe.addEventListener("mouseleave", collapsePanel);
+    fabHost.addEventListener("mouseenter", openPanel);
+    fabHost.addEventListener("mouseleave", scheduleClose);
+    iframe.addEventListener("mouseenter", cancelClose);
+    iframe.addEventListener("mouseleave", scheduleClose);
+    setupFabDrag();
 
     hoverBox = document.createElement("div");
     hoverBox.style.cssText = `
@@ -108,20 +287,26 @@
 
   function unmountPanel() {
     stopSelecting(true);
-    if (iframe) {
-      collapsePanel();
-      iframe.style.display = "none";
-    }
+    panelPinned = false;
+    closePanel();
+    if (fabHost) fabHost.style.display = "none";
+    if (iframe) iframe.style.display = "none";
   }
 
-  function applyEnabledState(disabledHosts) {
+  function applyEnabledState(disabledHosts, savedPos, savedSettings) {
     const isDisabled = Boolean(disabledHosts && disabledHosts[hostKey]);
     if (isDisabled) {
       unmountPanel();
     } else {
-      mountPanel();
+      mountPanel(savedPos, savedSettings);
     }
   }
+
+  window.addEventListener("resize", () => {
+    if (!fabHost) return;
+    applyFabPos(fabX, fabY);
+    if (panelOpen) openPanel();
+  });
 
   window.addEventListener("message", (e) => {
     if (!iframe || e.source !== iframe.contentWindow || !e.data || typeof e.data !== "object") {
@@ -149,6 +334,8 @@
       currentEl = null;
     } else if (e.data.type === "exitSelectMode") {
       stopSelecting(false);
+    } else if (e.data.type === "pinPanel") {
+      panelPinned = Boolean(e.data.pinned);
     }
   });
 
@@ -167,7 +354,7 @@
   document.addEventListener("mousemove", (e) => {
     if (!selecting || !hoverBox) return;
     const el = document.elementFromPoint(e.clientX, e.clientY);
-    if (!el || (iframe && iframe.contains(el))) return;
+    if (!el || (iframe && iframe.contains(el)) || (fabHost && fabHost.contains(el))) return;
     const rect = el.getBoundingClientRect();
     hoverBox.style.display = "block";
     hoverBox.style.top = rect.top + window.scrollY + "px";
@@ -179,6 +366,7 @@
 
   document.addEventListener("click", (e) => {
     if (!selecting || !currentEl || !iframe) return;
+    if (fabHost && fabHost.contains(e.target)) return;
     e.preventDefault();
     e.stopPropagation();
 
@@ -219,11 +407,24 @@
   }
 
   chrome.storage.onChanged.addListener((changes, areaName) => {
-    if (areaName === "local" && changes[DISABLED_HOSTS_KEY]) {
-      applyEnabledState(changes[DISABLED_HOSTS_KEY].newValue);
+    if (areaName !== "local") return;
+    if (changes[SETTINGS_KEY]) {
+      applyFabTheme(changes[SETTINGS_KEY].newValue);
+    }
+    if (changes[FAB_POS_KEY] && !dragging) {
+      const p = changes[FAB_POS_KEY].newValue;
+      if (p && typeof p.x === "number" && typeof p.y === "number") {
+        applyFabPos(p.x, p.y);
+        if (panelOpen) openPanel();
+      }
+    }
+    if (changes[DISABLED_HOSTS_KEY]) {
+      chrome.storage.local.get([FAB_POS_KEY, SETTINGS_KEY]).then((d) => {
+        applyEnabledState(changes[DISABLED_HOSTS_KEY].newValue, d[FAB_POS_KEY], d[SETTINGS_KEY]);
+      });
     }
   });
 
-  const data = await chrome.storage.local.get(DISABLED_HOSTS_KEY);
-  applyEnabledState(data[DISABLED_HOSTS_KEY]);
+  const data = await chrome.storage.local.get([DISABLED_HOSTS_KEY, FAB_POS_KEY, SETTINGS_KEY]);
+  applyEnabledState(data[DISABLED_HOSTS_KEY], data[FAB_POS_KEY], data[SETTINGS_KEY]);
 })();

@@ -24,29 +24,21 @@ body {
 
 #header {
   display: flex;
-  justify-content: space-between;
+  justify-content: flex-start;
   align-items: center;
+  height: 20px;
   background: var(--primary-color);
   color: var(--icon-color);
   padding: 6px 10px;
   white-space: nowrap;
-  transition: all 0.2s;
-}
-
-body:not(.collapsed) #header {
-  height: 20px;
-  justify-content: flex-start;
 }
 
 #header-title {
   display: flex;
   align-items: center;
   gap: 6px;
-  overflow: hidden;
-}
-
-body:not(.collapsed) #header-title {
   margin-right: auto;
+  overflow: hidden;
 }
 
 #header-title svg {
@@ -136,38 +128,6 @@ body:not(.collapsed) #header-title {
 
 #list li button:hover {
   color: var(--danger-color);
-}
-
-/* Collapsed state */
-body.collapsed {
-  background: transparent;
-}
-
-body.collapsed #header {
-  background: var(--primary-color);
-  justify-content: center;
-  padding: 0;
-  width: 30px;
-  height: 30px;
-  border-radius: 50%;
-}
-
-body.collapsed #header-title svg {
-  fill: var(--icon-color);
-  filter: none;
-}
-
-body.collapsed #header-title span,
-body.collapsed #add,
-body.collapsed #list,
-body.collapsed #delete-mode-btn,
-body.collapsed #delete-controls {
-  display: none;
-}
-
-/* 隱藏設定按鈕當面板收合時 */
-body.collapsed #settings-btn {
-  display: none;
 }
 
 /* --- Delete Mode --- */
