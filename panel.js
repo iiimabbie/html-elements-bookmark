@@ -134,12 +134,22 @@ function enterEditMode(li, bookmark) {
   input.select();
 
   const saveBtn = document.createElement("button");
-  saveBtn.textContent = "O";
+  saveBtn.innerHTML = `
+    <svg xmlns="http://www.w3.org/2000/svg" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round">
+      <path d="M20 6L9 17l-5-5" />
+    </svg>
+  `;
+  saveBtn.title = "儲存";
   saveBtn.className = "save-btn";
   li.appendChild(saveBtn);
 
   const cancelBtn = document.createElement("button");
-  cancelBtn.textContent = "X";
+  cancelBtn.innerHTML = `
+    <svg xmlns="http://www.w3.org/2000/svg" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round">
+      <path d="M18 6L6 18M6 6l12 12" />
+    </svg>
+  `;
+  cancelBtn.title = "取消";
   cancelBtn.className = "cancel-btn";
   li.appendChild(cancelBtn);
 
@@ -186,8 +196,13 @@ function render() {
       const handle = document.createElement("div");
       handle.className = "drag-handle";
       handle.innerHTML = `
-        <svg xmlns="http://www.w3.org/2000/svg" width="12" height="12" viewBox="0 0 24 24" fill="currentColor">
-          <path d="M12 9a3 3 0 1 0 0-6 3 3 0 0 0 0 6zm0 6a3 3 0 1 0 0-6 3 3 0 0 0 0 6zm0 6a3 3 0 1 0 0-6 3 3 0 0 0 0 6z"/>
+        <svg xmlns="http://www.w3.org/2000/svg" width="14" height="14" viewBox="0 0 24 24" fill="currentColor">
+          <circle cx="9" cy="6" r="1.5" />
+          <circle cx="15" cy="6" r="1.5" />
+          <circle cx="9" cy="12" r="1.5" />
+          <circle cx="15" cy="12" r="1.5" />
+          <circle cx="9" cy="18" r="1.5" />
+          <circle cx="15" cy="18" r="1.5" />
         </svg>
       `;
       li.appendChild(handle);
@@ -211,12 +226,13 @@ function render() {
 
     const editBtn = document.createElement("button");
     editBtn.innerHTML = `
-      <svg xmlns="http://www.w3.org/2000/svg" width="16" height="16" viewBox="0 0 24 24" fill="currentColor">
-        <path d="M3 17.25V21h3.75L17.81 9.94l-3.75-3.75L3 17.25zM20.71 7.04c.39-.39.39-1.02 0-1.41l-2.34-2.34c-.39-.39-1.02-.39-1.41 0l-1.83 1.83 3.75 3.75 1.83-1.83z"/>
+      <svg xmlns="http://www.w3.org/2000/svg" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+        <path d="M17 3a2.828 2.828 0 1 1 4 4L7.5 20.5 2 22l1.5-5.5L17 3z" />
       </svg>
     `;
+    editBtn.title = "重新命名";
     editBtn.className = "edit-btn";
-    editBtn.style.display = deleteMode ? "none" : "block";
+    editBtn.style.display = deleteMode ? "none" : "inline-flex";
     editBtn.onclick = (e) => {
       e.stopPropagation();
       enterEditMode(li, b);
@@ -225,8 +241,13 @@ function render() {
 
     const deleteBtn = document.createElement("button");
     deleteBtn.className = "delete-btn";
-    deleteBtn.textContent = "×";
-    deleteBtn.style.display = deleteMode ? "none" : "block";
+    deleteBtn.title = "刪除";
+    deleteBtn.innerHTML = `
+      <svg xmlns="http://www.w3.org/2000/svg" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+        <path d="M18 6L6 18M6 6l12 12" />
+      </svg>
+    `;
+    deleteBtn.style.display = deleteMode ? "none" : "inline-flex";
     deleteBtn.onclick = async (e) => {
       e.stopPropagation();
       bookmarks.splice(i, 1);
