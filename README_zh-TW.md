@@ -28,7 +28,15 @@
 4. **重新定位**：若項目顯示「找不到元素」，點「重新定位」後重新選取頁面上的目標元素即可。
 5. **網站管理與備份**：點 Chrome 工具列圖示可切換目前網站開關、管理所有已存頁面或全站匯出／匯入；面板右下角齒輪可改配色與匯出／匯入本頁。
 
-### 開發與安裝
+### 安裝方式
+
+#### Chrome 線上應用程式商店（推薦）
+
+1. 前往 Chrome 線上應用程式商店的 [HTML Element Bookmarker](https://chromewebstore.google.com/detail/hejmooolbjajpldmbfklabmelehbnnna) 頁面。
+2. 點擊「加到 Chrome」即可完成安裝。
+3. 如需自訂快捷鍵，可至 `chrome://extensions/shortcuts` 調整。
+
+#### 手動安裝（載入未封裝項目）
 
 1. Clone 或下載本專案程式碼。
 2. 在 Chrome 網址列開啟 `chrome://extensions`。

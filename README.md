@@ -30,6 +30,14 @@ A lightweight Chrome Extension that adds a draggable floating bookmark panel to 
 
 ### Installation
 
+#### Chrome Web Store (Recommended)
+
+1. Visit the [HTML Element Bookmarker](https://chromewebstore.google.com/detail/hejmooolbjajpldmbfklabmelehbnnna) page on the Chrome Web Store.
+2. Click **Add to Chrome** to install the extension.
+3. Customize the shortcut anytime at `chrome://extensions/shortcuts`.
+
+#### Manual Installation (Load Unpacked)
+
 1. Clone or download this repository.
 2. Open `chrome://extensions` in Chrome.
 3. Enable **Developer mode** in the top-right corner.
